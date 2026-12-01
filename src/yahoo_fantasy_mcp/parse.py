@@ -147,6 +147,9 @@ def parse_stats(stats_node: Any) -> dict[str, Any]:
 
 
 def parse_player(player: dict) -> dict:
+    # Yahoo's <is_editable> is left out on purpose: for a read-only app it is 0 for every
+    # player on every date (checked against live data on 2026-12-01), so it says nothing
+    # about whether a player's game has started.
     name = player.get("name") or {}
     parsed = {
         "player_key": player.get("player_key"),
@@ -157,7 +160,6 @@ def parse_player(player: dict) -> dict:
         "eligible_positions": [text(p) for p in as_list(dig(player, "eligible_positions", "position"))],
         "status": player.get("status"),
         "injury_note": player.get("injury_note"),
-        "is_editable": flag(player.get("is_editable")) if "is_editable" in player else None,
     }
     selected = dig(player, "selected_position", "position")
     if selected is not None:
@@ -194,7 +196,6 @@ def parse_roster(fc: dict) -> dict:
         "team_url": team.get("url"),
         "date": roster.get("date"),
         "week": roster.get("week"),
-        "is_editable": flag(roster.get("is_editable")) if "is_editable" in roster else None,
         "players": [parse_player(p) for p in as_list(dig(roster, "players", "player"))],
     }
 

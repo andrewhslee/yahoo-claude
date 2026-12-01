@@ -226,8 +226,10 @@ def get_league_settings(league_key: str | None = None) -> dict:
 
 @tool()
 def get_roster(date: str | None = None, team_key: str | None = None) -> dict:
-    """A team's roster for one day: each player's lineup slot, eligible positions, injury status
-    and whether they can still be moved (is_editable is false once their game starts).
+    """A team's roster for one day: each player's lineup slot, eligible positions and injury status.
+
+    Yahoo's API doesn't say whether a player's game has started; Yahoo's page refuses moves
+    for players who are already locked.
 
     Args:
         date: YYYY-MM-DD. Defaults to today.
@@ -428,7 +430,7 @@ def plan_lineup_change(changes: list[LineupChange], date: str | None = None, tea
     """Check a lineup change and work out the full lineup afterwards. Changes nothing on Yahoo.
 
     Players bumped from a full slot are swapped into the slot that was freed (or benched),
-    like Yahoo's own editor. Returns errors (illegal moves, locked players), warnings
+    like Yahoo's own editor. Returns errors (illegal moves), warnings
     (injured starters, empty slots), the before/after lineup, and the Yahoo page where
     the change can be made.
 
@@ -525,7 +527,7 @@ def optimize_lineup(date: str = "today") -> str:
 2. Call get_team_stats with period "lastmonth" (recent form) and "season" for context.
 3. Start players who are playing that day and healthy; bench or IL anyone OUT/INJ.
    In category leagues, weigh the categories I'm close in this week (get_matchup).
-   Respect eligible positions and slot counts. Locked players (is_editable false) can't move.
+   Respect eligible positions and slot counts. Players whose game has started can't move.
 4. Show the proposed lineup as a table and list only the moves needed. Don't make any changes.
    If I want them made, I'll ask (or use /make_changes)."""
 

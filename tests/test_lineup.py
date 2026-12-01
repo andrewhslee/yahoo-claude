@@ -54,14 +54,13 @@ def test_bumped_player_with_nowhere_to_go(roster, slots):
     assert {m["player"]: m["to"] for m in fixed["moves"]}["Jordan Poole"] == "SG"
 
 
-def test_locked_and_ineligible_players_are_errors(roster, slots):
+def test_ineligible_players_are_errors(roster, slots):
     plan = plan_lineup(
         roster,
         slots,
-        [{"player": "Jokic", "position": "BN"}, {"player": "Myles Turner", "position": "PG"}, {"player": "Brunson", "position": "XX"}],
+        [{"player": "Myles Turner", "position": "PG"}, {"player": "Brunson", "position": "XX"}],
     )
     assert not plan["ok"]
-    assert any("locked" in e for e in plan["errors"])
     assert any("can't play PG" in e for e in plan["errors"])
     assert any("isn't a roster slot" in e for e in plan["errors"])
 
@@ -99,3 +98,16 @@ def test_add_drop_checks(roster, slots):
     trade = check_add_drop(roster, slots, owned, find_player("Poole", roster), my_team_key=me)
     assert not trade["ok"]
     assert "Rivals" in trade["errors"][0]
+
+
+def test_live_roster_move_is_not_reported_as_locked():
+    """On live data every player has <is_editable>0</is_editable>; planning must still work."""
+    live = parse_roster(load("roster_live.xml"))["players"]
+    live_slots = [
+        {"position": p, "count": n, "is_starting": p not in ("BN", "IL")}
+        for p, n in [("PG", 1), ("SG", 1), ("G", 1), ("SF", 1), ("PF", 1), ("F", 1), ("C", 2), ("Util", 2), ("BN", 4), ("IL", 3)]
+    ]
+    plan = plan_lineup(live, live_slots, [{"player": "John Collins", "position": "Util"}])
+    assert plan["ok"], plan["errors"]
+    assert not any("locked" in e for e in plan["errors"])
+    assert {m["player"]: m["to"] for m in plan["moves"]}["John Collins"] == "Util"

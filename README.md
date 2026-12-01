@@ -96,13 +96,21 @@ src/yahoo_fantasy_mcp/
 tests/          pytest suite + sample Yahoo responses
 ```
 
-## Not yet confirmed against live Yahoo
+## Checked against live Yahoo (2026-12-01)
 
-The test fixtures were written from Yahoo's documented response format, not captured from your account. After your first login, check these:
+Every read tool was run against a real category league and a points league. Results:
 
-- That each tool returns sensible data. If something looks off, save the raw response as a fixture and fix the parser.
+- `list_my_teams`, `get_league_settings`, `get_roster`, `get_matchup`, `get_standings`, `get_team_stats`, `search_players` and the `plan_*` tools return sensible data.
+- Token refresh works: an expired token is refreshed and saved without signing in again.
+- `team_remaining_games` (games left this week) is present in matchup data.
+- **Fixed:** Yahoo sends `<is_editable>0</is_editable>` for every player on every date, because this app is read-only. It was being read as "game has started", so every lineup plan was refused. The field is now ignored; [tests/fixtures/roster_live.xml](tests/fixtures/roster_live.xml) is the captured response. The API gives no reliable lock signal, so Yahoo's page is what refuses moves for players whose game has started.
+
+Still to check by hand, signed in to Yahoo in a browser:
+
 - The add-player link `…/addplayer?apid=<id>` and the team page `?date=` parameter used in the change plans.
-- Whether `team_remaining_games` (games left this week) shows up in your league's matchup data.
+- That the numbers match what the Yahoo site shows.
+
+Live responses include other managers' email addresses. Remove `<managers>` blocks before saving one as a fixture.
 
 ## If Yahoo grants write access
 
