@@ -102,10 +102,14 @@ def test_injury_report(fake_yahoo):
         "note": "Leonard (knee) is expected to miss about three weeks.",
         "updated": "2026-10-25",
     }
-    assert [s["name"] for s in kawhi["subs"]] == ["Tyrese Haliburton", "Nikola Jokić"]
-    assert "FGM/A" not in kawhi["subs"][0]["stats_last_month"]  # display-only stat left out
-    assert kawhi["subs"][0]["stats_last_month"]["PTS"] == 110
-    assert any("position=SF" in p and "status=A" in p and "sort_type=lastmonth" in p for p in fake_yahoo.paths)
+    assert {s["name"] for s in kawhi["subs"]} == {"Tyrese Haliburton", "Nikola Jokić"}
+    hali = next(s for s in kawhi["subs"] if s["name"] == "Tyrese Haliburton")
+    assert "FGM/A" not in hali["per_game_last_month"]  # display-only stat left out
+    assert hali["per_game_last_month"]["PTS"] == 110
+    assert isinstance(hali["score"], float)
+    searches = [p for p in fake_yahoo.paths if "/players;" in p and "status=A" in p]
+    assert len(searches) == 2  # one per real position: SF and PF
+    assert all("sort=AR" in p and "sort_type=lastmonth" in p and "type=average_lastmonth" in p for p in searches)
 
     # Questionable / game-time players get a status but no subs, and no ESPN match means "unknown".
     assert turner["status"] == "Game Time Decision"
@@ -127,7 +131,7 @@ def test_injury_report_points_league(fake_yahoo, monkeypatch):
     (team,) = data["teams"]
     assert team["scoring"] == "points"
     sub = team["injured"][1]["subs"][0]
-    assert set(sub) == {"name", "nba_team", "positions", "fantasy_points_last_month"}
+    assert set(sub) == {"name", "nba_team", "positions", "fantasy_points_per_game"}
 
 
 def test_injury_report_without_espn(fake_yahoo, monkeypatch):

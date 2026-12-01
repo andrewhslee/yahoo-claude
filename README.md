@@ -93,6 +93,7 @@ src/yahoo_fantasy_mcp/
   parse.py      Yahoo XML -> small dicts; stat-name matching
   lineup.py     lineup and add/drop rules (no network, easy to test)
   injuries.py   return-date estimates from ESPN's public injury feed
+  subs.py       per-game ranking of possible pickups
   prefs.py      default team + favorite stats (~/.config/yahoo-fantasy-mcp/prefs.json)
   server.py     MCP tools and prompts
 tests/          pytest suite + sample Yahoo responses
@@ -119,9 +120,14 @@ feed (`site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries`, no key). 
 - For day-to-day players ESPN's return date is just the next game; the note is the real signal.
 - Players are matched by name (accents and Jr./III ignored); two injured players with the same
   name are told apart by NBA team, and an unclear match is reported as unknown.
-- Subs are healthy available players at the injured player's primary position, ranked by Yahoo's
-  last-30-days rank, which follows the league's scoring (categories or points). Leagues that keep
-  every unowned player on waivers return nothing for `status=FA`, so subs may be waiver claims.
+- Subs are healthy available players at any of the injured player's positions, ranked **per game**
+  over the last 30 days. Yahoo shows per-game averages (`stats;type=average_lastmonth`) but only
+  sorts by totals, so the pool is Yahoo's top 25 by last-month rank per position (which also keeps
+  out one-game samples), re-sorted in `subs.py`: fantasy points per game in points leagues; in
+  category leagues a summed z-score across scoring categories, with turnovers counting against and
+  FG%/FT% weighted by attempts against the pool's overall rate.
+- Leagues that keep every unowned player on waivers return nothing for `status=FA`, so subs may be
+  waiver claims.
 
 Still to check by hand, signed in to Yahoo in a browser:
 
