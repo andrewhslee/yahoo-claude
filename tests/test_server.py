@@ -3,6 +3,7 @@
 import asyncio
 import json
 
+from conftest import FakeYahoo, load
 from mcp import Client
 
 from yahoo_fantasy_mcp.server import mcp
@@ -186,3 +187,37 @@ def test_injury_subs_show_last_7_days(fake_yahoo, monkeypatch):
     assert subs["Nikola Jokić"]["last_7_days"] == "no games"
     week_calls = [p for p in fake_yahoo.paths if "player_keys=" in p]
     assert len(week_calls) == 1  # one call for all of a team's subs
+
+
+class WeeklyLeagueYahoo(FakeYahoo):
+    """A weekly-lineup league: only 2026-12-07 (next_lineup_date) is editable."""
+
+    def get(self, path: str) -> dict:
+        if "/settings" in path:
+            self.paths.append(path)
+            return load("league_settings_cats_live.xml")
+        if "/roster" in path:
+            self.paths.append(path)
+            return load("roster_cats_lineup_day.xml" if "date=2026-12-07" in path else "roster_cats_locked.xml")
+        return super().get(path)
+
+
+def test_weekly_league_plans_for_next_lineup_date(fake_yahoo, monkeypatch):
+    from yahoo_fantasy_mcp import server
+
+    weekly = WeeklyLeagueYahoo()
+    monkeypatch.setattr(server, "_client", weekly)
+    args = {"changes": [{"player": "John Collins", "position": "Util"}], "team_key": "478.l.12345.t.8"}
+
+    _, data = call("plan_lineup_change", args)
+    assert data["ok"], data["errors"]
+    assert data["date"] == "2026-12-07"
+    assert data["lineup_changes"] == "weekly"
+    assert "roster;date=2026-12-07" in " ".join(weekly.paths)
+
+    _, data = call("plan_lineup_change", {**args, "date": "2026-12-02"})
+    assert not data["ok"]
+    assert data["errors"] == [
+        "This league sets lineups weekly, and 2026-12-02 isn't a lineup-change day. "
+        "The next date you can set the lineup for is 2026-12-07; plan for that date."
+    ]

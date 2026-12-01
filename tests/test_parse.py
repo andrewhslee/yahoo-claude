@@ -49,7 +49,7 @@ def test_roster():
     assert roster["date"] == "2026-10-29"
     jokic = next(p for p in roster["players"] if p["player_id"] == "6004")
     assert jokic["selected_position"] == "C"
-    assert "is_editable" not in jokic
+    assert jokic["is_editable"] is False
     assert jokic["eligible_positions"] == ["C", "Util"]
     kawhi = next(p for p in roster["players"] if p["player_id"] == "6008")
     assert kawhi["status"] == "O"
@@ -80,17 +80,30 @@ def test_matchups():
     assert m["teams"][1]["games"] is None
 
 
-def test_live_roster_ignores_is_editable():
-    """Captured from Yahoo on 2026-12-01: <is_editable> is 0 for every player, even for a
-    future date, because the app is read-only. It must not be read as "game started"."""
-    roster = parse_roster(load("roster_live.xml"))
-    assert roster["date"] == "2026-12-02"
-    assert len(roster["players"]) == 14
-    assert all("is_editable" not in p for p in roster["players"])
-    holmgren = next(p for p in roster["players"] if p["name"] == "Chet Holmgren")
+def test_live_weekly_league_rosters():
+    """Captured 2026-12-01 from a weekly-lineup league: only the lineup-change day is editable."""
+    locked = parse_roster(load("roster_cats_locked.xml"))
+    assert locked["date"] == "2026-12-02"
+    assert locked["is_editable"] is False
+    assert len(locked["players"]) == 14
+    assert all(p["is_editable"] is False for p in locked["players"])
+    holmgren = next(p for p in locked["players"] if p["name"] == "Chet Holmgren")
     assert holmgren["selected_position"] == "IL"
-    assert holmgren["status"] == "O"
     assert "IL" in holmgren["eligible_positions"]
+
+    lineup_day = parse_roster(load("roster_cats_lineup_day.xml"))
+    assert lineup_day["date"] == "2026-12-07"
+    assert lineup_day["is_editable"] is True
+    assert all(p["is_editable"] is True for p in lineup_day["players"])
+
+
+def test_lineup_rules_from_live_settings():
+    cats = parse_league_settings(load("league_settings_cats_live.xml"))
+    assert cats["lineup_changes"] == "weekly"
+    assert cats["next_lineup_date"] == "2026-12-07"
+    points = parse_league_settings(load("league_settings_points_live.xml"))
+    assert points["lineup_changes"] == "daily"
+    assert points["next_lineup_date"] == "2026-12-01"
 
 
 def test_league_inactive_reason():

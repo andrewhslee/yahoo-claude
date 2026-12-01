@@ -116,6 +116,18 @@ def parse_stat_categories(settings: dict) -> list[dict]:
     return categories
 
 
+def lineup_rules(league: dict) -> dict:
+    """How often lineups can change, from the league's <weekly_deadline> and <edit_key>.
+
+    Seen live 2026-12-01: "intraday" leagues change lineups daily and edit_key is today.
+    A weekly league has a number there (e.g. "1"), lineups only change on edit_key (the
+    Monday the next lineup period starts) and every other day's roster has is_editable 0.
+    """
+    deadline = league.get("weekly_deadline")
+    weekly = bool(deadline) and deadline != "intraday"
+    return {"lineup_changes": "weekly" if weekly else "daily", "next_lineup_date": league.get("edit_key")}
+
+
 def parse_league_settings(fc: dict) -> dict:
     league = fc.get("league", {})
     settings = league.get("settings", {})
@@ -137,6 +149,7 @@ def parse_league_settings(fc: dict) -> dict:
         "waiver_time_days": number(settings.get("waiver_time")),
         "max_weekly_adds": number(settings.get("max_weekly_adds")),
         "trade_end_date": settings.get("trade_end_date"),
+        **lineup_rules(league),
         "roster_positions": [
             {
                 "position": pos.get("position"),
@@ -163,9 +176,6 @@ def parse_stats(stats_node: Any) -> dict[str, Any]:
 
 
 def parse_player(player: dict) -> dict:
-    # Yahoo's <is_editable> is left out on purpose: for a read-only app it is 0 for every
-    # player on every date (checked against live data on 2026-12-01), so it says nothing
-    # about whether a player's game has started.
     name = player.get("name") or {}
     parsed = {
         "player_key": player.get("player_key"),
@@ -173,6 +183,9 @@ def parse_player(player: dict) -> dict:
         "name": name.get("full") if isinstance(name, dict) else name,
         "nba_team": player.get("editorial_team_abbr"),
         "nba_team_full": player.get("editorial_team_full_name"),
+        # 0 once the player's game has started, and in weekly-lineup leagues on every day
+        # except the one the next week's lineup is set for (see lineup_rules).
+        "is_editable": flag(player.get("is_editable")) if "is_editable" in player else None,
         "positions": player.get("display_position"),
         "eligible_positions": [text(p) for p in as_list(dig(player, "eligible_positions", "position"))],
         "status": player.get("status"),
@@ -213,6 +226,7 @@ def parse_roster(fc: dict) -> dict:
         "team_name": team.get("name"),
         "team_url": team.get("url"),
         "date": roster.get("date"),
+        "is_editable": flag(roster.get("is_editable")) if "is_editable" in roster else None,
         "week": roster.get("week"),
         "players": [parse_player(p) for p in as_list(dig(roster, "players", "player"))],
     }
