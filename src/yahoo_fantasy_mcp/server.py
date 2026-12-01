@@ -264,10 +264,12 @@ def get_league_settings(league_key: str | None = None) -> dict:
 
 @tool()
 def get_roster(date: str | None = None, team_key: str | None = None) -> dict:
-    """A team's roster for one day: each player's lineup slot, eligible positions and injury status.
+    """A team's roster for one day: each player's lineup slot, eligible positions, injury status
+    and whether they can still be moved (is_editable).
 
-    Yahoo's API doesn't say whether a player's game has started; Yahoo's page refuses moves
-    for players who are already locked.
+    lineup_changes says whether the league sets lineups daily or weekly. In a weekly league
+    the lineup can only be changed for next_lineup_date (the start of the next lineup week),
+    so every other day shows is_editable false.
 
     Args:
         date: YYYY-MM-DD. Defaults to today.
@@ -275,6 +277,8 @@ def get_roster(date: str | None = None, team_key: str | None = None) -> dict:
     """
     roster = _roster(_team_key(team_key), date)
     settings = _settings(league_key_of(roster["team_key"]))
+    roster["lineup_changes"] = settings["lineup_changes"]
+    roster["next_lineup_date"] = settings["next_lineup_date"]
     order = {p["position"]: i for i, p in enumerate(settings["roster_positions"])}
     roster["players"].sort(key=lambda p: order.get(p.get("selected_position"), 99))
     for player in roster["players"]:
@@ -616,13 +620,31 @@ def plan_lineup_change(changes: list[LineupChange], date: str | None = None, tea
 
     Args:
         changes: e.g. [{"player": "Jokic", "position": "C"}, {"player": "Poole", "position": "BN"}]
-        date: YYYY-MM-DD. Defaults to today.
+        date: YYYY-MM-DD. Defaults to today in a daily league, or to the next lineup date
+            (the start of next lineup week) in a weekly league.
     """
     team_key = _team_key(team_key)
-    roster = _roster(team_key, date)
     settings = _settings(league_key_of(team_key))
+    weekly = settings["lineup_changes"] == "weekly"
+    if not date and weekly:
+        date = settings["next_lineup_date"]
+    roster = _roster(team_key, date)
     plan = lineup.plan_lineup(roster["players"], settings["roster_positions"], [c.model_dump() for c in changes])
+    if roster["is_editable"] is False:
+        # The whole day is locked, so one clear reason beats a "locked" error per player.
+        if weekly:
+            reason = (
+                f"This league sets lineups weekly, and {roster['date']} isn't a lineup-change day. "
+                f"The next date you can set the lineup for is {settings['next_lineup_date']}; plan for that date."
+            )
+        else:
+            reason = f"The lineup for {roster['date']} is locked."
+        plan["errors"] = [reason] + [e for e in plan["errors"] if not e.endswith("(locked).")]
+        plan["ok"] = False
     plan["date"] = roster["date"]
+    plan["lineup_changes"] = settings["lineup_changes"]
+    if weekly:
+        plan["note"] = f"In this league the lineup set for {roster['date']} stays in place for the whole lineup week."
     if roster["team_url"]:
         plan["yahoo_page"] = f"{roster['team_url']}?date={roster['date']}"
     plan["how_to_apply"] = (
@@ -703,11 +725,13 @@ def optimize_lineup(date: str = "today") -> str:
     """Suggest the best lineup for a day. Suggests only; nothing is changed."""
     return f"""Suggest the best lineup for my Yahoo Fantasy NBA team for {date}.
 
-1. Call get_league_settings for the scoring type and roster slots, then get_roster for that date.
+1. Call get_league_settings for the scoring type, roster slots and lineup_changes, then get_roster
+   for that date. If lineup_changes is "weekly", plan for next_lineup_date instead: that lineup
+   stays for the whole week, so weigh how many games each player has that week, not one day.
 2. Call get_team_stats with period "lastmonth" (recent form) and "season" for context.
 3. Start players who are playing that day and healthy; bench or IL anyone OUT/INJ.
    In category leagues, weigh the categories I'm close in this week (get_matchup).
-   Respect eligible positions and slot counts. Players whose game has started can't move.
+   Respect eligible positions and slot counts. Players with is_editable false can't move.
 4. Show the proposed lineup as a table and list only the moves needed. Don't make any changes.
    If I want them made, I'll ask (or use /make_changes)."""
 

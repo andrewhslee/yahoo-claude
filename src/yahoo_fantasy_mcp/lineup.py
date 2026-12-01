@@ -88,6 +88,9 @@ def plan_lineup(players: list[dict], roster_positions: list[dict], changes: list
         except LineupError as exc:
             errors.append(str(exc))
             continue
+        if player.get("is_editable") is False:
+            errors.append(f"{player['name']} can't be moved on this date (locked).")
+            continue
         if not _can_play(player, slot):
             errors.append(f"{player['name']} can't play {slot}. Eligible: {', '.join(player.get('eligible_positions', []))}.")
             continue
@@ -100,7 +103,7 @@ def plan_lineup(players: list[dict], roster_positions: list[dict], changes: list
         overfull = next((s for s, n in counts.items() if n > capacity.get(s, 0)), None)
         if overfull is None:
             break
-        bumpable = [k for k, s in after.items() if s == overfull and k not in moved]
+        bumpable = [k for k, s in after.items() if s == overfull and k not in moved and by_key[k].get("is_editable") is not False]
         if not bumpable:
             errors.append(f"Too many players in {overfull} (room for {capacity.get(overfull, 0)}).")
             break

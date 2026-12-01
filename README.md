@@ -106,7 +106,7 @@ Every read tool was run against a real category league and a points league. Resu
 - `list_my_teams`, `get_league_settings`, `get_roster`, `get_matchup`, `get_standings`, `get_team_stats`, `search_players` and the `plan_*` tools return sensible data.
 - Token refresh works: an expired token is refreshed and saved without signing in again.
 - `team_remaining_games` (games left this week) is present in matchup data.
-- **Fixed:** Yahoo sends `<is_editable>0</is_editable>` for every player on every date, because this app is read-only. It was being read as "game has started", so every lineup plan was refused. The field is now ignored; [tests/fixtures/roster_live.xml](tests/fixtures/roster_live.xml) is the captured response. The API gives no reliable lock signal, so Yahoo's page is what refuses moves for players whose game has started.
+- **Lineup locks:** leagues set lineups either daily or weekly (`lineup_changes` in `get_league_settings`). In a weekly league Yahoo marks every day `is_editable` 0 except `next_lineup_date`, the Monday the next lineup week starts, so `plan_lineup_change` plans for that date by default. In a daily league `is_editable` turns 0 once a player's game starts. Captured responses: `tests/fixtures/roster_cats_locked.xml`, `roster_cats_lineup_day.xml` and the two `league_settings_*_live.xml` files.
 
 ### Injury report and ESPN
 
