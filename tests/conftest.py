@@ -10,6 +10,25 @@ def load(name: str) -> dict:
     return xmltodict.parse((FIXTURES / name).read_text())["fantasy_content"]
 
 
+# A made-up slice of ESPN's injury feed, in its real shape.
+ESPN_FEED = {
+    "injuries": [
+        {
+            "displayName": "LA Clippers",
+            "injuries": [
+                {
+                    "status": "Out",
+                    "date": "2026-10-25T18:00Z",
+                    "shortComment": "Leonard (knee) is expected to miss about three weeks.",
+                    "athlete": {"displayName": "Kawhi Leonard"},
+                    "details": {"fantasyStatus": {"abbreviation": "OUT"}, "type": "Knee", "returnDate": "2026-11-15"},
+                }
+            ],
+        }
+    ]
+}
+
+
 class FakeYahoo:
     """Stands in for YahooClient: answers each path from a saved fixture and records the paths."""
 
@@ -40,11 +59,13 @@ class FakeYahoo:
 
 @pytest.fixture
 def fake_yahoo(monkeypatch, tmp_path):
-    from yahoo_fantasy_mcp import prefs, server
+    from yahoo_fantasy_mcp import injuries, prefs, server
 
     fake = FakeYahoo()
     monkeypatch.setattr(server, "_client", fake)
     monkeypatch.setattr(server, "_settings_cache", {})
     monkeypatch.setattr(prefs, "PREFS_PATH", tmp_path / "prefs.json")
     monkeypatch.setattr("yahoo_fantasy_mcp.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(injuries, "_cache", {"at": 0.0, "index": None})
+    monkeypatch.setattr(injuries, "fetch_feed", lambda http=None: ESPN_FEED)  # never call ESPN from tests
     return fake

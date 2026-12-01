@@ -14,7 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from yahoo_fantasy_mcp import auth, lineup, prefs
+from yahoo_fantasy_mcp import auth, injuries, lineup, prefs
 from yahoo_fantasy_mcp.client import YahooAccessNotApproved, YahooAPIError, YahooClient
 from yahoo_fantasy_mcp.config import TOKENS_PATH, ConfigError, client_credentials
 from yahoo_fantasy_mcp.parse import (
@@ -159,6 +159,29 @@ def _player_stats(league_key: str, player_keys: list[str], stats_param: str) -> 
     return stats
 
 
+def _find_players(
+    league_key: str,
+    *,
+    query: str | None = None,
+    position: str | None = None,
+    status: str = "A",
+    sort: str = "AR",
+    period: str = "season",
+    count: int = 25,
+    start: int = 0,
+) -> list[dict]:
+    """One page of Yahoo's league player search, with stats for the period. `sort` is a Yahoo sort key."""
+    filters = [f"sort={sort}", f"sort_type={period}", f"count={min(count, 25)}", f"start={start}"]
+    if status != "ALL":
+        filters.append(f"status={status}")
+    if position:
+        filters.append(f"position={position}")
+    if query:
+        filters.append(f"search={quote(query)}")
+    fc = yahoo().get(f"league/{league_key}/players;{';'.join(filters)}/stats;{_stats_param(period, None)}")
+    return parse_league_players(fc)
+
+
 def _wanted_stat_ids(stats: list[str] | None, categories: list[dict]) -> tuple[list[str] | None, list[str]]:
     names = stats or prefs.get("favorite_stats")
     if not names:
@@ -253,6 +276,7 @@ def get_roster(date: str | None = None, team_key: str | None = None) -> dict:
     for player in roster["players"]:
         player.pop("player_key", None)
         player.pop("player_id", None)
+        player.pop("nba_team_full", None)
     roster["roster_slots"] = {p["position"]: p["count"] for p in settings["roster_positions"]}
     return roster
 
@@ -356,15 +380,8 @@ def search_players(
     if period == "date":
         raise ConfigError("search_players supports season, lastweek or lastmonth.")
 
-    filters = [f"sort={sort}", f"sort_type={period}", f"count={min(count, 25)}", f"start={start}"]
-    if status != "ALL":
-        filters.append(f"status={status}")
-    if position:
-        filters.append(f"position={position}")
-    if query:
-        filters.append(f"search={quote(query)}")
-    fc = yahoo().get(f"league/{league_key}/players;{';'.join(filters)}/stats;{_stats_param(period, None)}")
-    players = [_slim(p, categories, wanted) for p in parse_league_players(fc)]
+    found = _find_players(league_key, query=query, position=position, status=status, sort=sort, period=period, count=count, start=start)
+    players = [_slim(p, categories, wanted) for p in found]
     result = {"players": players, "start": start, "period": period}
     if unknown:
         result["unknown_stats"] = unknown
@@ -426,6 +443,104 @@ def get_standings(league_key: str | None = None) -> dict:
     """League standings: every team's rank, record and team_key (use the key to look at their roster or stats)."""
     league_key = league_key or league_key_of(_team_key(None))
     return {"standings": parse_standings(yahoo().get(f"league/{league_key}/standings"))}
+
+
+# Yahoo statuses that mean a player is missing games, not just questionable for one.
+OUT_STATUSES = {"O", "OUT", "INJ", "SUSP", "NA", "OFS"}
+SUBS_PER_PLAYER = 2
+
+
+def _sub_candidates(league_key: str, position: str, cache: dict[str, list[dict]]) -> list[dict]:
+    """Healthy available players at a position, best over the last month first.
+
+    Yahoo's AR (actual rank) already reflects the league's scoring: category value in
+    category leagues, fantasy points in points leagues. Status "A" includes waiver players,
+    because some leagues keep every unowned player on waivers (status "FA" returns nothing there).
+    """
+    if position not in cache:
+        found = _find_players(league_key, position=position, status="A", sort="AR", period="lastmonth", count=8)
+        cache[position] = [p for p in found if p.get("status") not in OUT_STATUSES]
+    return cache[position]
+
+
+def _sub_row(player: dict, categories: list[dict], wanted: list[str] | None, points_league: bool) -> dict:
+    row = {k: player[k] for k in ("name", "nba_team", "positions", "status") if k in player}
+    if points_league:
+        row["fantasy_points_last_month"] = player.get("fantasy_points")
+    else:
+        row["stats_last_month"] = label_stats(player.get("stats", {}), categories, wanted)
+    return row
+
+
+def _team_injury_report(team: dict, espn: dict | None, wanted_names: list[str] | None) -> dict:
+    team_key = team["team_key"]
+    league_key = league_key_of(team_key)
+    settings = _settings(league_key)
+    categories = settings["stat_categories"]
+    if wanted_names:
+        wanted, _ = match_stats(wanted_names, categories)
+    else:  # scoring categories only; display-only ones like FGM/A just add noise here
+        wanted = [c["stat_id"] for c in categories if not c["display_only"]]
+    points_league = settings["scoring_type"] == "point"
+    roster = _roster(team_key, None)
+
+    candidates: dict[str, list[dict]] = {}
+    used: set[str] = set()
+    injured = []
+    for p in roster["players"]:
+        if not p.get("status"):
+            continue
+        row = {
+            "name": p["name"],
+            "nba_team": p.get("nba_team"),
+            "slot": p.get("selected_position"),
+            "status": p.get("status_full") or p["status"],
+            "injury": p.get("injury_note"),
+        }
+        estimate = injuries.estimate(p["name"], p.get("nba_team_full"), espn) if espn is not None else None
+        row["time_out"] = estimate or "unknown"
+        if p["status"] in OUT_STATUSES:
+            position = (p.get("positions") or "Util").split(",")[0]
+            pool = [c for c in _sub_candidates(league_key, position, candidates) if c["player_key"] not in used]
+            subs = pool[:SUBS_PER_PLAYER]
+            used.update(s["player_key"] for s in subs)
+            row["subs"] = [_sub_row(s, categories, wanted, points_league) for s in subs]
+        injured.append(row)
+
+    return {
+        "team": roster["team_name"],
+        "team_key": team_key,
+        "league": team.get("league_name") or settings.get("name"),
+        "scoring": "points" if points_league else "categories",
+        "injured": injured,
+        "healthy": len(roster["players"]) - len(injured),
+    }
+
+
+@tool()
+def get_injury_report(team_key: str | None = None) -> dict:
+    """Injured, questionable and suspended players on the user's teams, with how long they're
+    expected to be out and 1-2 free-agent subs for each player who is out.
+
+    Covers every active team unless team_key is given. Yahoo only gives status and body part;
+    time_out comes from ESPN's public injury feed when a player can be matched, otherwise
+    it is "unknown" (never guessed). Subs are healthy available players at the injured
+    player's primary position, ranked by Yahoo over the last month for the league's
+    scoring (category value or fantasy points). They may be waiver claims; check with
+    plan_add_drop before suggesting a move.
+    """
+    teams = [{"team_key": team_key}] if team_key else _active_teams()
+    result: dict = {}
+    try:
+        espn = injuries.load_index()
+        result["time_out_source"] = injuries.CAVEAT
+    except injuries.InjurySourceError as exc:
+        logging.getLogger(__name__).warning("%s", exc)
+        espn = None
+        result["time_out_source"] = "ESPN's injury feed couldn't be reached, so time out is unknown. Yahoo has no return dates."
+    favorites = prefs.get("favorite_stats") or None
+    result["teams"] = [_team_injury_report(t, espn, favorites) for t in teams]
+    return result
 
 
 # ---------------------------------------------------------------- change planning

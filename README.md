@@ -78,6 +78,7 @@ Claude Code asks permission the first time each tool runs. It's safe to choose "
 | `search_players` | Free agents, waiver players or anyone by name, sortable by any stat |
 | `get_matchup` | This week's category-by-category score and games remaining |
 | `get_standings` | League table, with team keys for looking at other rosters |
+| `get_injury_report` | Injured / questionable players on all your teams, how long they're out, and 1-2 free-agent subs for each player who is out |
 | `plan_lineup_change` | Checks start/bench moves and works out implied swaps |
 | `plan_add_drop` | Checks a pickup or drop: free agent vs waiver claim, roster space |
 
@@ -91,6 +92,7 @@ src/yahoo_fantasy_mcp/
   client.py     HTTP calls to the Fantasy API (XML)
   parse.py      Yahoo XML -> small dicts; stat-name matching
   lineup.py     lineup and add/drop rules (no network, easy to test)
+  injuries.py   return-date estimates from ESPN's public injury feed
   prefs.py      default team + favorite stats (~/.config/yahoo-fantasy-mcp/prefs.json)
   server.py     MCP tools and prompts
 tests/          pytest suite + sample Yahoo responses
@@ -104,6 +106,22 @@ Every read tool was run against a real category league and a points league. Resu
 - Token refresh works: an expired token is refreshed and saved without signing in again.
 - `team_remaining_games` (games left this week) is present in matchup data.
 - **Fixed:** Yahoo sends `<is_editable>0</is_editable>` for every player on every date, because this app is read-only. It was being read as "game has started", so every lineup plan was refused. The field is now ignored; [tests/fixtures/roster_live.xml](tests/fixtures/roster_live.xml) is the captured response. The API gives no reliable lock signal, so Yahoo's page is what refuses moves for players whose game has started.
+
+### Injury report and ESPN
+
+Yahoo's API says a player is out and names the body part ("Knee"), plus "short-term" or not, but
+never gives a return date (checked on rosters and the player resource; there's no notes resource).
+`get_injury_report` therefore reads return dates and the latest reporter note from ESPN's public
+feed (`site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries`, no key). Things to know:
+
+- It's undocumented and could change or disappear. If it fails, the report still works and says
+  the time out is unknown. Nothing is guessed.
+- For day-to-day players ESPN's return date is just the next game; the note is the real signal.
+- Players are matched by name (accents and Jr./III ignored); two injured players with the same
+  name are told apart by NBA team, and an unclear match is reported as unknown.
+- Subs are healthy available players at the injured player's primary position, ranked by Yahoo's
+  last-30-days rank, which follows the league's scoring (categories or points). Leagues that keep
+  every unowned player on waivers return nothing for `status=FA`, so subs may be waiver claims.
 
 Still to check by hand, signed in to Yahoo in a browser:
 
