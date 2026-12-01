@@ -126,6 +126,9 @@ feed (`site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries`, no key). 
   out one-game samples), re-sorted in `subs.py`: fantasy points per game in points leagues; in
   category leagues a summed z-score across scoring categories, with turnovers counting against and
   FG%/FT% weighted by attempts against the pool's overall rate.
+- Each sub also shows the same per-game measure for the last 7 days (one extra Yahoo call per
+  team). A big gap hints at a changing role, such as a fill-in starter; "no games" means they
+  haven't played lately.
 - Leagues that keep every unowned player on waivers return nothing for `status=FA`, so subs may be
   waiver claims.
 

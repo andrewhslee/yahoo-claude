@@ -24,37 +24,68 @@ def _attempts(value) -> float | None:
         return None
 
 
-def category_scores(players: list[dict], categories: list[dict]) -> dict[str, float]:
-    """Per-game category value for each player_key, relative to the pool."""
+def _weighted_values(rows: list[tuple], sid: str, rate: float | None) -> list[tuple[str, float]]:
+    """For FG%/FT%: shots made above or below `rate` (the pool's made/attempted)."""
+    out = []
+    for key, value, stats in rows:
+        attempts = _attempts(stats.get(VOLUME_STAT[sid]))
+        if rate is None:
+            out.append((key, value))  # no volume data anywhere: plain percentages
+        else:
+            out.append((key, (value - rate) * (attempts if attempts is not None else 1)))
+    return out
+
+
+def category_scores(
+    players: list[dict], categories: list[dict], reference: list[dict] | None = None
+) -> dict[str, float]:
+    """Per-game category value for each player_key.
+
+    Values are measured against `reference` (default: the players themselves), so last-week
+    numbers can be scored on the same scale as the last-month pool.
+    """
     scores = {p["player_key"]: 0.0 for p in players}
     for cat in categories:
         if cat["display_only"]:
             continue
         sid = cat["stat_id"]
-        rows = [(p["player_key"], p.get("stats", {}).get(sid), p.get("stats", {})) for p in players]
-        rows = [(k, v, s) for k, v, s in rows if isinstance(v, (int, float))]
-        if len(rows) < 2:
+        rows = _numeric_rows(players, sid)
+        ref_rows = _numeric_rows(reference, sid) if reference is not None else rows
+        if len(ref_rows) < 2 or not rows:
             continue
         if sid in VOLUME_STAT:
-            # Shots above or below the pool's overall rate (total made / total attempted).
-            attempts = {k: _attempts(s.get(VOLUME_STAT[sid])) for k, _, s in rows}
-            total = sum(a for a in attempts.values() if a)
-            if total:
-                avg = sum(v * attempts[k] for k, v, _ in rows if attempts[k]) / total
-                values = [(k, (v - avg) * (attempts[k] or 0)) for k, v, _ in rows]
-            else:  # no volume data: compare plain percentages
-                avg = mean(v for _, v, _ in rows)
-                values = [(k, v - avg) for k, v, _ in rows]
+            rate = _pool_rate(ref_rows, sid)
+            ref_values = _weighted_values(ref_rows, sid, rate)
+            values = _weighted_values(rows, sid, rate)
         else:
+            ref_values = [(k, float(v)) for k, v, _ in ref_rows]
             values = [(k, float(v)) for k, v, _ in rows]
-        spread = pstdev(v for _, v in values)
+        spread = pstdev(v for _, v in ref_values)
         if not spread:
             continue
-        centre = mean(v for _, v in values)
+        centre = mean(v for _, v in ref_values)
         sign = -1 if str(cat.get("sort_order")) == "0" else 1
         for key, value in values:
             scores[key] += sign * (value - centre) / spread
     return scores
+
+
+def _numeric_rows(players: list[dict], sid: str) -> list[tuple]:
+    rows = [(p["player_key"], (p.get("stats") or {}).get(sid), p.get("stats") or {}) for p in players]
+    return [(k, v, s) for k, v, s in rows if isinstance(v, (int, float))]
+
+
+def _pool_rate(rows: list[tuple], sid: str) -> float | None:
+    attempts = {k: _attempts(s.get(VOLUME_STAT[sid])) for k, _, s in rows}
+    total = sum(a for a in attempts.values() if a)
+    if not total:
+        return None
+    return sum(v * attempts[k] for k, v, _ in rows if attempts[k]) / total
+
+
+def played(player: dict | None) -> bool:
+    """Whether a player has any numeric stats for the period (Yahoo sends '-' for no games)."""
+    return bool(player) and any(isinstance(v, (int, float)) for v in (player.get("stats") or {}).values())
 
 
 def rank(players: list[dict], categories: list[dict], points_league: bool) -> list[dict]:

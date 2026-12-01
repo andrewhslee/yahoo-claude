@@ -491,6 +491,34 @@ def _sub_row(player: dict, categories: list[dict], wanted: list[str] | None, poi
     return row
 
 
+def _add_recent_trend(
+    league_key: str,
+    picks: list[tuple[dict, dict]],
+    candidates: dict[str, list[dict]],
+    categories: list[dict],
+    points_league: bool,
+) -> None:
+    """Add each sub's last-7-days per-game value next to the last-30-days one (one Yahoo call per team).
+
+    A big gap either way hints at a changing role, e.g. a fill-in starter whose minutes
+    are about to drop. Category scores are on the same scale as the last-month pool.
+    """
+    if not picks:
+        return
+    week = _player_stats(league_key, [raw["player_key"] for raw, _ in picks], "type=average_lastweek")
+    reference = list({p["player_key"]: p for pool in candidates.values() for p in pool}.values())
+    recent = [week[raw["player_key"]] for raw, _ in picks if subs.played(week.get(raw["player_key"]))]
+    scores = subs.category_scores(recent, categories, reference) if recent and not points_league else {}
+    for raw, row in picks:
+        last_week = week.get(raw["player_key"])
+        if not subs.played(last_week):
+            row["last_7_days"] = "no games"
+        elif points_league:
+            row["fantasy_points_per_game_last_7_days"] = last_week.get("fantasy_points")
+        else:
+            row["score_last_7_days"] = round(scores[raw["player_key"]], 2)
+
+
 def _team_injury_report(team: dict, espn: dict | None, wanted_names: list[str] | None) -> dict:
     team_key = team["team_key"]
     league_key = league_key_of(team_key)
@@ -505,6 +533,7 @@ def _team_injury_report(team: dict, espn: dict | None, wanted_names: list[str] |
 
     candidates: dict[str, list[dict]] = {}
     used: set[str] = set()
+    all_picks: list[tuple[dict, dict]] = []
     injured = []
     for p in roster["players"]:
         if not p.get("status"):
@@ -524,7 +553,10 @@ def _team_injury_report(team: dict, espn: dict | None, wanted_names: list[str] |
             picks = pool[:SUBS_PER_PLAYER]
             used.update(s["player_key"] for s in picks)
             row["subs"] = [_sub_row(s, categories, wanted, points_league) for s in picks]
+            all_picks.extend(zip(picks, row["subs"]))
         injured.append(row)
+
+    _add_recent_trend(league_key, all_picks, candidates, categories, points_league)
 
     return {
         "team": roster["team_name"],
@@ -547,6 +579,8 @@ def get_injury_report(team_key: str | None = None) -> dict:
     player's positions, ranked per game over the last month: fantasy points per game in
     points leagues; in category leagues, "score" adds up how far above the available-player
     average they are in each category (turnovers count against, FG%/FT% weighted by attempts).
+    Each sub also shows the same measure for the last 7 days; a big gap suggests a changing
+    role (e.g. a fill-in starter), and "no games" means they haven't played lately.
     They may be waiver claims; check with plan_add_drop before suggesting a move.
     """
     teams = [{"team_key": team_key}] if team_key else _active_teams()

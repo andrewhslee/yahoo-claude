@@ -39,3 +39,15 @@ def test_missing_stats_are_skipped():
     pool = [player("a", 10, 1, 0.5, 10), {"player_key": "empty", "stats": {}}]
     scores = subs.category_scores(pool, CATEGORIES)
     assert scores["empty"] == 0.0
+
+
+def test_scores_against_a_reference_pool():
+    month = [player("a", 10, 1, 0.5, 10), player("b", 20, 1, 0.5, 10)]
+    hot_week = [player("a", 30, 1, 0.5, 10)]
+    assert subs.category_scores(hot_week, CATEGORIES, month)["a"] > subs.category_scores(month, CATEGORIES)["b"]
+
+
+def test_played():
+    assert subs.played({"stats": {"12": 10}})
+    assert not subs.played({"stats": {"12": None, "9004003": "-/-"}})
+    assert not subs.played(None)

@@ -131,7 +131,7 @@ def test_injury_report_points_league(fake_yahoo, monkeypatch):
     (team,) = data["teams"]
     assert team["scoring"] == "points"
     sub = team["injured"][1]["subs"][0]
-    assert set(sub) == {"name", "nba_team", "positions", "fantasy_points_per_game"}
+    assert set(sub) == {"name", "nba_team", "positions", "fantasy_points_per_game", "fantasy_points_per_game_last_7_days"}
 
 
 def test_injury_report_without_espn(fake_yahoo, monkeypatch):
@@ -168,3 +168,21 @@ def test_injury_subs_are_not_repeated(fake_yahoo, monkeypatch):
     subs = [p["subs"] for p in data["teams"][0]["injured"]]
     assert sorted(s[0]["name"] for s in subs) == ["Nikola Jokić", "Tyrese Haliburton"]
     assert sum("position=SF" in p for p in fake_yahoo.paths) == 1  # one search per position
+
+
+def test_injury_subs_show_last_7_days(fake_yahoo, monkeypatch):
+    from yahoo_fantasy_mcp import server
+
+    real = server._player_stats
+
+    def week_without_jokic(league_key, keys, param):
+        assert param == "type=average_lastweek"
+        return {k: v for k, v in real(league_key, keys, param).items() if v["name"] != "Nikola Jokić"}
+
+    monkeypatch.setattr(server, "_player_stats", week_without_jokic)
+    _, data = call("get_injury_report")
+    subs = {s["name"]: s for s in data["teams"][0]["injured"][1]["subs"]}
+    assert isinstance(subs["Tyrese Haliburton"]["score_last_7_days"], float)
+    assert subs["Nikola Jokić"]["last_7_days"] == "no games"
+    week_calls = [p for p in fake_yahoo.paths if "player_keys=" in p]
+    assert len(week_calls) == 1  # one call for all of a team's subs
