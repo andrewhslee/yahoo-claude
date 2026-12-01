@@ -172,9 +172,11 @@ def parse_player(player: dict) -> dict:
         "player_id": player.get("player_id"),
         "name": name.get("full") if isinstance(name, dict) else name,
         "nba_team": player.get("editorial_team_abbr"),
+        "nba_team_full": player.get("editorial_team_full_name"),
         "positions": player.get("display_position"),
         "eligible_positions": [text(p) for p in as_list(dig(player, "eligible_positions", "position"))],
         "status": player.get("status"),
+        "status_full": player.get("status_full"),
         "injury_note": player.get("injury_note"),
     }
     selected = dig(player, "selected_position", "position")

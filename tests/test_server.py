@@ -85,3 +85,104 @@ def test_check_connection_reports_unapproved_app(fake_yahoo, monkeypatch, tmp_pa
     assert not result.is_error
     assert data["signed_in"] and not data["api_access"] and not data["ok"]
     assert "approved" in data["problem"]
+
+
+def test_injury_report(fake_yahoo):
+    result, data = call("get_injury_report")
+    assert not result.is_error
+    (team,) = data["teams"]
+    assert team["scoring"] == "categories"
+    assert team["healthy"] == 6
+    turner, kawhi = team["injured"]  # roster order
+
+    assert kawhi["status"] == "Out" and kawhi["injury"] == "Knee" and kawhi["slot"] == "IL"
+    assert kawhi["time_out"] == {
+        "espn_status": "OUT",
+        "est_return": "2026-11-15",
+        "note": "Leonard (knee) is expected to miss about three weeks.",
+        "updated": "2026-10-25",
+    }
+    assert {s["name"] for s in kawhi["subs"]} == {"Tyrese Haliburton", "Nikola Jokić"}
+    hali = next(s for s in kawhi["subs"] if s["name"] == "Tyrese Haliburton")
+    assert "FGM/A" not in hali["per_game_last_month"]  # display-only stat left out
+    assert hali["per_game_last_month"]["PTS"] == 110
+    assert isinstance(hali["score"], float)
+    searches = [p for p in fake_yahoo.paths if "/players;" in p and "status=A" in p]
+    assert len(searches) == 2  # one per real position: SF and PF
+    assert all("sort=AR" in p and "sort_type=lastmonth" in p and "type=average_lastmonth" in p for p in searches)
+
+    # Questionable / game-time players get a status but no subs, and no ESPN match means "unknown".
+    assert turner["status"] == "Game Time Decision"
+    assert turner["time_out"] == "unknown"
+    assert "subs" not in turner
+    assert "ESPN" in data["time_out_source"]
+
+
+def test_injury_report_points_league(fake_yahoo, monkeypatch):
+    from yahoo_fantasy_mcp import server
+    from yahoo_fantasy_mcp.parse import parse_league_settings
+
+    from conftest import load
+
+    settings = parse_league_settings(load("league_settings.xml"))
+    settings["scoring_type"] = "point"
+    monkeypatch.setattr(server, "_settings_cache", {"466.l.12345": settings})
+    _, data = call("get_injury_report", {"team_key": "466.l.12345.t.3"})
+    (team,) = data["teams"]
+    assert team["scoring"] == "points"
+    sub = team["injured"][1]["subs"][0]
+    assert set(sub) == {"name", "nba_team", "positions", "fantasy_points_per_game", "fantasy_points_per_game_last_7_days"}
+
+
+def test_injury_report_without_espn(fake_yahoo, monkeypatch):
+    from yahoo_fantasy_mcp import injuries
+
+    def down(http=None):
+        raise injuries.InjurySourceError("ESPN injury feed unavailable: 503")
+
+    monkeypatch.setattr(injuries, "fetch_feed", down)
+    result, data = call("get_injury_report")
+    assert not result.is_error
+    kawhi = data["teams"][0]["injured"][1]
+    assert kawhi["time_out"] == "unknown"
+    assert kawhi["subs"]  # subs come from Yahoo, so they still work
+    assert "couldn't be reached" in data["time_out_source"]
+
+
+def test_injury_subs_are_not_repeated(fake_yahoo, monkeypatch):
+    """Two injured players at one position get different subs while there are enough to go round."""
+    from yahoo_fantasy_mcp import server
+
+    real_roster = server._roster
+
+    def roster_with_two_out(team_key, date):
+        roster = real_roster(team_key, date)
+        for p in roster["players"]:
+            if p["name"] in ("Kawhi Leonard", "Myles Turner"):
+                p.update(status="O", positions="SF")
+        return roster
+
+    monkeypatch.setattr(server, "_roster", roster_with_two_out)
+    monkeypatch.setattr(server, "SUBS_PER_PLAYER", 1)
+    _, data = call("get_injury_report")
+    subs = [p["subs"] for p in data["teams"][0]["injured"]]
+    assert sorted(s[0]["name"] for s in subs) == ["Nikola Jokić", "Tyrese Haliburton"]
+    assert sum("position=SF" in p for p in fake_yahoo.paths) == 1  # one search per position
+
+
+def test_injury_subs_show_last_7_days(fake_yahoo, monkeypatch):
+    from yahoo_fantasy_mcp import server
+
+    real = server._player_stats
+
+    def week_without_jokic(league_key, keys, param):
+        assert param == "type=average_lastweek"
+        return {k: v for k, v in real(league_key, keys, param).items() if v["name"] != "Nikola Jokić"}
+
+    monkeypatch.setattr(server, "_player_stats", week_without_jokic)
+    _, data = call("get_injury_report")
+    subs = {s["name"]: s for s in data["teams"][0]["injured"][1]["subs"]}
+    assert isinstance(subs["Tyrese Haliburton"]["score_last_7_days"], float)
+    assert subs["Nikola Jokić"]["last_7_days"] == "no games"
+    week_calls = [p for p in fake_yahoo.paths if "player_keys=" in p]
+    assert len(week_calls) == 1  # one call for all of a team's subs
