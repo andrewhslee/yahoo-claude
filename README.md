@@ -70,7 +70,7 @@ Claude Code asks permission the first time each tool runs. It's safe to choose "
 | Tool | Purpose |
 |---|---|
 | `check_connection` | Checks credentials, sign-in and API access |
-| `list_my_teams`, `set_default_team` | Find your NBA teams and choose the default |
+| `list_my_teams`, `set_default_team` | Find your NBA teams (leagues that never drafted or have finished are left out) and choose the default |
 | `get_league_settings` | Categories, roster slots, waivers/FAAB, add limit |
 | `get_roster` | Lineup for a date, with eligibility, injuries and locks |
 | `get_team_stats` | Per-player stats (and team totals) for season, last 7 days, last 30 days or a single date, filtered to the stats you pick |

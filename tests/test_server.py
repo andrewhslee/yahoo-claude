@@ -22,7 +22,7 @@ def test_list_my_teams_sets_default(fake_yahoo):
     result, data = call("list_my_teams")
     assert not result.is_error
     assert data["teams"][0]["league_name"] == "Office League"
-    assert data["teams"][0]["active"] is True
+    assert "inactive_reason" not in data["teams"][0]
     assert data["default_team_key"] == "466.l.12345.t.3"
 
 

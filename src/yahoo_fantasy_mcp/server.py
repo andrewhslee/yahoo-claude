@@ -93,17 +93,21 @@ def tool(annotations: ToolAnnotations = READ_ONLY):
 
 
 def _my_teams() -> list[dict]:
-    """The user's teams this season, each marked active or not (see league_inactive_reason)."""
+    """The user's teams this season, including inactive ones (see league_inactive_reason)."""
     teams = parse_user_teams(yahoo().get(f"{USER_GAMES}/teams"))
     leagues = parse_user_leagues(yahoo().get(f"{USER_GAMES}/leagues"))
     for team in teams:
         league = leagues.get(team["league_key"], {})
         team["league_name"] = league.get("name")
         team["scoring_type"] = league.get("scoring_type")
-        reason = league_inactive_reason(league)
-        team["active"] = reason is None
-        if reason:
-            team["inactive_reason"] = reason
+        team["inactive_reason"] = league_inactive_reason(league)
+    return teams
+
+
+def _active_teams() -> list[dict]:
+    teams = [t for t in _my_teams() if not t["inactive_reason"]]
+    for team in teams:
+        del team["inactive_reason"]
     return teams
 
 
@@ -113,7 +117,7 @@ def _team_key(team_key: str | None) -> str:
     saved = prefs.get("default_team_key")
     if saved:
         return saved
-    teams = [t for t in _my_teams() if t["active"]]
+    teams = _active_teams()
     if len(teams) == 1:
         prefs.put("default_team_key", teams[0]["team_key"])
         return teams[0]["team_key"]
@@ -188,7 +192,7 @@ def check_connection() -> dict:
         raise ConfigError("Not signed in. Run `uv run yahoo-fantasy-mcp login` in the project folder.")
     auth.access_token()  # raises if the saved sign-in can't be refreshed
     try:
-        teams = _my_teams()
+        teams = _active_teams()
     except YahooAccessNotApproved as e:
         return {"ok": False, "credentials": True, "signed_in": True, "api_access": False, "problem": str(e)}
     return {
@@ -205,13 +209,12 @@ def check_connection() -> dict:
 def list_my_teams() -> dict:
     """List the user's Yahoo Fantasy NBA teams this season, with their leagues.
 
-    Teams in leagues that aren't being played (never drafted, or finished) have active: false
-    and an inactive_reason. If there's exactly one active team it becomes the default.
+    Leagues that aren't being played (never drafted, or finished) are left out.
+    If there's exactly one team it becomes the default for every other tool.
     """
-    teams = _my_teams()
-    active = [t for t in teams if t["active"]]
-    if len(active) == 1 and not prefs.get("default_team_key"):
-        prefs.put("default_team_key", active[0]["team_key"])
+    teams = _active_teams()
+    if len(teams) == 1 and not prefs.get("default_team_key"):
+        prefs.put("default_team_key", teams[0]["team_key"])
     return {"teams": teams, "default_team_key": prefs.get("default_team_key")}
 
 
