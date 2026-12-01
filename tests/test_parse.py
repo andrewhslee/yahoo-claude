@@ -2,6 +2,7 @@ from conftest import load
 
 from yahoo_fantasy_mcp.parse import (
     label_stats,
+    league_inactive_reason,
     match_stats,
     number,
     parse_league_players,
@@ -90,3 +91,10 @@ def test_live_roster_ignores_is_editable():
     assert holmgren["selected_position"] == "IL"
     assert holmgren["status"] == "O"
     assert "IL" in holmgren["eligible_positions"]
+
+
+def test_league_inactive_reason():
+    # Seen live 2026-12-01: a renewed league that never drafted stays "predraft" mid-season.
+    assert league_inactive_reason({"draft_status": "predraft", "is_finished": False}) == "no draft yet (predraft)"
+    assert league_inactive_reason({"draft_status": "postdraft", "is_finished": True}) == "season finished"
+    assert league_inactive_reason({"draft_status": "postdraft", "is_finished": False}) is None

@@ -79,8 +79,24 @@ def parse_user_leagues(fc: dict) -> dict[str, dict]:
                 "num_teams": number(league.get("num_teams")),
                 "scoring_type": league.get("scoring_type"),
                 "current_week": number(league.get("current_week")),
+                "draft_status": league.get("draft_status"),
+                "is_finished": flag(league.get("is_finished")),
             }
     return leagues
+
+
+def league_inactive_reason(league: dict) -> str | None:
+    """Why a league isn't being played, or None if it's active.
+
+    A renewed league that never drafts (e.g. not enough managers came back) stays
+    'predraft' all season, so it shows up next to the real leagues.
+    """
+    if league.get("is_finished"):
+        return "season finished"
+    status = league.get("draft_status")
+    if status and status != "postdraft":
+        return f"no draft yet ({status})"
+    return None
 
 
 def parse_stat_categories(settings: dict) -> list[dict]:

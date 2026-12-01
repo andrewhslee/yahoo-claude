@@ -19,6 +19,7 @@ from yahoo_fantasy_mcp.client import YahooAccessNotApproved, YahooAPIError, Yaho
 from yahoo_fantasy_mcp.config import TOKENS_PATH, ConfigError, client_credentials
 from yahoo_fantasy_mcp.parse import (
     label_stats,
+    league_inactive_reason,
     league_key_of,
     match_stats,
     parse_league_players,
@@ -92,8 +93,18 @@ def tool(annotations: ToolAnnotations = READ_ONLY):
 
 
 def _my_teams() -> list[dict]:
-    fc = yahoo().get(f"{USER_GAMES}/teams")
-    return parse_user_teams(fc)
+    """The user's teams this season, each marked active or not (see league_inactive_reason)."""
+    teams = parse_user_teams(yahoo().get(f"{USER_GAMES}/teams"))
+    leagues = parse_user_leagues(yahoo().get(f"{USER_GAMES}/leagues"))
+    for team in teams:
+        league = leagues.get(team["league_key"], {})
+        team["league_name"] = league.get("name")
+        team["scoring_type"] = league.get("scoring_type")
+        reason = league_inactive_reason(league)
+        team["active"] = reason is None
+        if reason:
+            team["inactive_reason"] = reason
+    return teams
 
 
 def _team_key(team_key: str | None) -> str:
@@ -102,7 +113,7 @@ def _team_key(team_key: str | None) -> str:
     saved = prefs.get("default_team_key")
     if saved:
         return saved
-    teams = _my_teams()
+    teams = [t for t in _my_teams() if t["active"]]
     if len(teams) == 1:
         prefs.put("default_team_key", teams[0]["team_key"])
         return teams[0]["team_key"]
@@ -194,16 +205,13 @@ def check_connection() -> dict:
 def list_my_teams() -> dict:
     """List the user's Yahoo Fantasy NBA teams this season, with their leagues.
 
-    If there's exactly one team it becomes the default for every other tool.
+    Teams in leagues that aren't being played (never drafted, or finished) have active: false
+    and an inactive_reason. If there's exactly one active team it becomes the default.
     """
     teams = _my_teams()
-    leagues = parse_user_leagues(yahoo().get(f"{USER_GAMES}/leagues"))
-    for team in teams:
-        league = leagues.get(team["league_key"], {})
-        team["league_name"] = league.get("name")
-        team["scoring_type"] = league.get("scoring_type")
-    if len(teams) == 1 and not prefs.get("default_team_key"):
-        prefs.put("default_team_key", teams[0]["team_key"])
+    active = [t for t in teams if t["active"]]
+    if len(active) == 1 and not prefs.get("default_team_key"):
+        prefs.put("default_team_key", active[0]["team_key"])
     return {"teams": teams, "default_team_key": prefs.get("default_team_key")}
 
 
