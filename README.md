@@ -2,7 +2,9 @@
 
 An MCP server that lets Claude look after your Yahoo Fantasy NBA team: show the stats you care about, check and plan lineup changes and add/drops, and suggest lineups, pickups and trades.
 
-**Yahoo's Fantasy API is read-only for new apps.** So this server reads everything through the API. Changes are planned and checked here, then made on the Yahoo website, either by Claude in your browser using Claude in Chrome, or by you. If Yahoo ever grants this app write access, direct write tools can be added (see the end of this file).
+**Yahoo must approve your app before the Fantasy API answers at all.** Since July 2026, Yahoo refuses every Fantasy API call (reads included) with `403 This application is not authorized to perform this action` until the app is approved at <https://sports.yahoo.com/developer/access/>. Sign-in and token refresh still work before approval; only the data calls are refused. `check_connection` reports this as `signed_in: true, api_access: false`.
+
+**The API is read-only.** So this server reads everything through the API. Changes are planned and checked here, then made on the Yahoo website, either by Claude in your browser using Claude in Chrome, or by you. If Yahoo ever grants this app write access, direct write tools can be added (see the end of this file).
 
 ## How it fits together
 
@@ -17,7 +19,7 @@ Claude Code starts the server in the background when a session starts. Each `@to
 ## Setup
 
 1. **Create a Yahoo app** at <https://developer.yahoo.com/apps/create/>:
-   - API permissions: **Fantasy Sports – Read**
+   - The create form no longer lists a Fantasy Sports permission; access comes from step 5.
    - Redirect URI: `https://localhost:8000/callback`. If Yahoo rejects it, use `https://127.0.0.1:8000/callback` and set the same value in `.env`.
 2. **Add your credentials:** `cp .env.example .env`, then paste in the Client ID and Client Secret.
 3. **Sign in to Yahoo once:**
@@ -29,7 +31,7 @@ Claude Code starts the server in the background when a session starts. Each `@to
    ```bash
    claude mcp add yahoo-fantasy -s user -- uv --directory /Users/hanselee/projects/yahoo-claude run yahoo-fantasy-mcp
    ```
-5. **Optional: apply for write access** at <https://sports.yahoo.com/developer/access/>. A draft of the application is in [docs/yahoo-access-application.md](docs/yahoo-access-application.md).
+5. **Apply for API access (required)** at <https://sports.yahoo.com/developer/access/>. A draft of the application is in [docs/yahoo-access-application.md](docs/yahoo-access-application.md).
 
 ## Testing
 
@@ -68,7 +70,7 @@ Claude Code asks permission the first time each tool runs. It's safe to choose "
 | Tool | Purpose |
 |---|---|
 | `check_connection` | Checks credentials, sign-in and API access |
-| `list_my_teams`, `set_default_team` | Find your NBA teams and choose the default |
+| `list_my_teams`, `set_default_team` | Find your NBA teams (leagues that never drafted or have finished are left out) and choose the default |
 | `get_league_settings` | Categories, roster slots, waivers/FAAB, add limit |
 | `get_roster` | Lineup for a date, with eligibility, injuries and locks |
 | `get_team_stats` | Per-player stats (and team totals) for season, last 7 days, last 30 days or a single date, filtered to the stats you pick |
@@ -94,13 +96,21 @@ src/yahoo_fantasy_mcp/
 tests/          pytest suite + sample Yahoo responses
 ```
 
-## Not yet confirmed against live Yahoo
+## Checked against live Yahoo (2026-12-01)
 
-The test fixtures were written from Yahoo's documented response format, not captured from your account. After your first login, check these:
+Every read tool was run against a real category league and a points league. Results:
 
-- That each tool returns sensible data. If something looks off, save the raw response as a fixture and fix the parser.
+- `list_my_teams`, `get_league_settings`, `get_roster`, `get_matchup`, `get_standings`, `get_team_stats`, `search_players` and the `plan_*` tools return sensible data.
+- Token refresh works: an expired token is refreshed and saved without signing in again.
+- `team_remaining_games` (games left this week) is present in matchup data.
+- **Fixed:** Yahoo sends `<is_editable>0</is_editable>` for every player on every date, because this app is read-only. It was being read as "game has started", so every lineup plan was refused. The field is now ignored; [tests/fixtures/roster_live.xml](tests/fixtures/roster_live.xml) is the captured response. The API gives no reliable lock signal, so Yahoo's page is what refuses moves for players whose game has started.
+
+Still to check by hand, signed in to Yahoo in a browser:
+
 - The add-player link `…/addplayer?apid=<id>` and the team page `?date=` parameter used in the change plans.
-- Whether `team_remaining_games` (games left this week) shows up in your league's matchup data.
+- That the numbers match what the Yahoo site shows.
+
+Live responses include other managers' email addresses. Remove `<managers>` blocks before saving one as a fixture.
 
 ## If Yahoo grants write access
 

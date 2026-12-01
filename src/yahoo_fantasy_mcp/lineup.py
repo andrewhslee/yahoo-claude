@@ -88,9 +88,6 @@ def plan_lineup(players: list[dict], roster_positions: list[dict], changes: list
         except LineupError as exc:
             errors.append(str(exc))
             continue
-        if player.get("is_editable") is False:
-            errors.append(f"{player['name']} is locked for this date (their game has probably started).")
-            continue
         if not _can_play(player, slot):
             errors.append(f"{player['name']} can't play {slot}. Eligible: {', '.join(player.get('eligible_positions', []))}.")
             continue
@@ -103,9 +100,7 @@ def plan_lineup(players: list[dict], roster_positions: list[dict], changes: list
         overfull = next((s for s, n in counts.items() if n > capacity.get(s, 0)), None)
         if overfull is None:
             break
-        bumpable = [
-            k for k, s in after.items() if s == overfull and k not in moved and by_key[k].get("is_editable") is not False
-        ]
+        bumpable = [k for k, s in after.items() if s == overfull and k not in moved]
         if not bumpable:
             errors.append(f"Too many players in {overfull} (room for {capacity.get(overfull, 0)}).")
             break
@@ -185,8 +180,6 @@ def check_add_drop(
     if drop:
         if drop.get("player_key") not in {p["player_key"] for p in roster_players}:
             errors.append(f"{drop['name']} isn't on your roster.")
-        elif drop.get("is_editable") is False:
-            warnings.append(f"{drop['name']}'s game has started; Yahoo may not process the drop until it ends.")
 
     active_capacity = sum(p["count"] for p in roster_positions if p["position"] not in INACTIVE_SLOTS)
     active_count = sum(1 for p in roster_players if p.get("selected_position") not in INACTIVE_SLOTS)

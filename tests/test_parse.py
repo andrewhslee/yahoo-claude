@@ -2,6 +2,7 @@ from conftest import load
 
 from yahoo_fantasy_mcp.parse import (
     label_stats,
+    league_inactive_reason,
     match_stats,
     number,
     parse_league_players,
@@ -48,7 +49,7 @@ def test_roster():
     assert roster["date"] == "2026-10-29"
     jokic = next(p for p in roster["players"] if p["player_id"] == "6004")
     assert jokic["selected_position"] == "C"
-    assert jokic["is_editable"] is False
+    assert "is_editable" not in jokic
     assert jokic["eligible_positions"] == ["C", "Util"]
     kawhi = next(p for p in roster["players"] if p["player_id"] == "6008")
     assert kawhi["status"] == "O"
@@ -77,3 +78,23 @@ def test_matchups():
     assert m["stat_winners"] == {"12": "466.l.12345.t.3", "15": "466.l.12345.t.5", "16": "tie"}
     assert m["teams"][0]["games"] == {"remaining": 12, "live": 0, "completed": 20}
     assert m["teams"][1]["games"] is None
+
+
+def test_live_roster_ignores_is_editable():
+    """Captured from Yahoo on 2026-12-01: <is_editable> is 0 for every player, even for a
+    future date, because the app is read-only. It must not be read as "game started"."""
+    roster = parse_roster(load("roster_live.xml"))
+    assert roster["date"] == "2026-12-02"
+    assert len(roster["players"]) == 14
+    assert all("is_editable" not in p for p in roster["players"])
+    holmgren = next(p for p in roster["players"] if p["name"] == "Chet Holmgren")
+    assert holmgren["selected_position"] == "IL"
+    assert holmgren["status"] == "O"
+    assert "IL" in holmgren["eligible_positions"]
+
+
+def test_league_inactive_reason():
+    # Seen live 2026-12-01: a renewed league that never drafted stays "predraft" mid-season.
+    assert league_inactive_reason({"draft_status": "predraft", "is_finished": False}) == "no draft yet (predraft)"
+    assert league_inactive_reason({"draft_status": "postdraft", "is_finished": True}) == "season finished"
+    assert league_inactive_reason({"draft_status": "postdraft", "is_finished": False}) is None

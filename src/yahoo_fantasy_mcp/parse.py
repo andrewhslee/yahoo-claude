@@ -79,8 +79,24 @@ def parse_user_leagues(fc: dict) -> dict[str, dict]:
                 "num_teams": number(league.get("num_teams")),
                 "scoring_type": league.get("scoring_type"),
                 "current_week": number(league.get("current_week")),
+                "draft_status": league.get("draft_status"),
+                "is_finished": flag(league.get("is_finished")),
             }
     return leagues
+
+
+def league_inactive_reason(league: dict) -> str | None:
+    """Why a league isn't being played, or None if it's active.
+
+    A renewed league that never drafts (e.g. not enough managers came back) stays
+    'predraft' all season, so it shows up next to the real leagues.
+    """
+    if league.get("is_finished"):
+        return "season finished"
+    status = league.get("draft_status")
+    if status and status != "postdraft":
+        return f"no draft yet ({status})"
+    return None
 
 
 def parse_stat_categories(settings: dict) -> list[dict]:
@@ -147,6 +163,9 @@ def parse_stats(stats_node: Any) -> dict[str, Any]:
 
 
 def parse_player(player: dict) -> dict:
+    # Yahoo's <is_editable> is left out on purpose: for a read-only app it is 0 for every
+    # player on every date (checked against live data on 2026-12-01), so it says nothing
+    # about whether a player's game has started.
     name = player.get("name") or {}
     parsed = {
         "player_key": player.get("player_key"),
@@ -157,7 +176,6 @@ def parse_player(player: dict) -> dict:
         "eligible_positions": [text(p) for p in as_list(dig(player, "eligible_positions", "position"))],
         "status": player.get("status"),
         "injury_note": player.get("injury_note"),
-        "is_editable": flag(player.get("is_editable")) if "is_editable" in player else None,
     }
     selected = dig(player, "selected_position", "position")
     if selected is not None:
@@ -194,7 +212,6 @@ def parse_roster(fc: dict) -> dict:
         "team_url": team.get("url"),
         "date": roster.get("date"),
         "week": roster.get("week"),
-        "is_editable": flag(roster.get("is_editable")) if "is_editable" in roster else None,
         "players": [parse_player(p) for p in as_list(dig(roster, "players", "player"))],
     }
 
